@@ -34,6 +34,11 @@ func (rm *ReliabilityManager) EnsureChannel(channelId string) error {
 	return ErrLintBuild
 }
 
+// RemoveChannel returns an error in lint builds.
+func (rm *ReliabilityManager) RemoveChannel(channelId string) error {
+	return ErrLintBuild
+}
+
 // Tick returns an error in lint builds.
 func (rm *ReliabilityManager) Tick() ([]TickEvent, error) {
 	return nil, ErrLintBuild

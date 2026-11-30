@@ -22,6 +22,7 @@ package sds
 	void* sds_create(const uint8_t* req, size_t reqLen, FFICallback callback, void* userData);
 	int sds_wrap_outgoing_message(void* ctx, FFICallback callback, void* userData, const uint8_t* req, size_t reqLen);
 	int sds_ensure_channel(void* ctx, FFICallback callback, void* userData, const uint8_t* req, size_t reqLen);
+	int sds_remove_channel(void* ctx, FFICallback callback, void* userData, const uint8_t* req, size_t reqLen);
 	int sds_tick(void* ctx, FFICallback callback, void* userData, const uint8_t* req, size_t reqLen);
 	int sds_unwrap_received_message(void* ctx, FFICallback callback, void* userData, const uint8_t* req, size_t reqLen);
 	int sds_mark_dependencies_met(void* ctx, FFICallback callback, void* userData, const uint8_t* req, size_t reqLen);
@@ -157,6 +158,10 @@ package sds
 
 	static int cGoSdsEnsureChannel(uintptr_t ctx, const void* req, size_t reqLen, void* resp) {
 		return sds_ensure_channel((void*) ctx, (FFICallback) SdsGoCallback, resp, (const uint8_t*) req, reqLen);
+	}
+
+	static int cGoSdsRemoveChannel(uintptr_t ctx, const void* req, size_t reqLen, void* resp) {
+		return sds_remove_channel((void*) ctx, (FFICallback) SdsGoCallback, resp, (const uint8_t*) req, reqLen);
 	}
 
 	static int cGoSdsTick(uintptr_t ctx, const void* req, size_t reqLen, void* resp) {
@@ -552,6 +557,21 @@ func (rm *ReliabilityManager) EnsureChannel(channelId string) error {
 	_, err := rm.request("error EnsureChannel", req,
 		func(req unsafe.Pointer, reqLen C.size_t, resp unsafe.Pointer) C.int {
 			return C.cGoSdsEnsureChannel(C.uintptr_t(rm.rmCtx), req, reqLen, resp)
+		})
+	return err
+}
+
+// RemoveChannel deletes a channel's persisted state and evicts it from memory.
+// It also deletes persisted state for channels that have not been loaded.
+func (rm *ReliabilityManager) RemoveChannel(channelId string) error {
+	if rm == nil {
+		return errEmptyReliabilityManager
+	}
+
+	req := sdsRequest[sdsChannelRequest]{Req: sdsChannelRequest{ChannelId: channelId}}
+	_, err := rm.request("error RemoveChannel", req,
+		func(req unsafe.Pointer, reqLen C.size_t, resp unsafe.Pointer) C.int {
+			return C.cGoSdsRemoveChannel(C.uintptr_t(rm.rmCtx), req, reqLen, resp)
 		})
 	return err
 }

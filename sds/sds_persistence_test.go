@@ -133,6 +133,45 @@ func (p *recordingPersistence) DropChannel(channelID string) error {
 	return nil
 }
 
+func TestRemoveChannel(t *testing.T) {
+	const channelID = "remove\x00channel"
+	const otherID = "keep-channel"
+
+	for _, tc := range []struct {
+		name   string
+		loaded bool
+	}{
+		{name: "loaded", loaded: true},
+		{name: "unloaded"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			persistence := &recordingPersistence{}
+			rm, err := NewReliabilityManager(nil, persistence)
+			require.NoError(t, err)
+			t.Cleanup(func() { require.NoError(t, rm.Cleanup()) })
+
+			require.NoError(t, rm.EnsureChannel(otherID))
+			expected := []persistenceCall{{operation: "load", channelID: otherID}}
+			if tc.loaded {
+				require.NoError(t, rm.EnsureChannel(channelID))
+				expected = append(expected, persistenceCall{operation: "load", channelID: channelID})
+			}
+			require.ErrorContains(t, rm.RemoveChannel(""), "reInvalidArgument")
+			require.NoError(t, rm.RemoveChannel(channelID))
+			require.NoError(t, rm.EnsureChannel(otherID))
+			require.NoError(t, rm.EnsureChannel(channelID))
+
+			expected = append(expected,
+				persistenceCall{operation: "drop", channelID: channelID},
+				persistenceCall{operation: "load", channelID: channelID},
+			)
+			persistence.mu.Lock()
+			defer persistence.mu.Unlock()
+			require.Equal(t, expected, persistence.calls)
+		})
+	}
+}
+
 func TestPersistenceCallbackChannelID(t *testing.T) {
 	for _, channelID := range []string{"persistence-channel", "channel\x00with-null"} {
 		t.Run(channelID, func(t *testing.T) {
