@@ -272,8 +272,8 @@
       }
     },
     "sds": {
-      "version": "#bd28324438f793432bea78058407df4df5641fa4",
-      "vcsRevision": "bd28324438f793432bea78058407df4df5641fa4",
+      "version": "#ca0766f63485a518e93135d3be366d74d37da1fc",
+      "vcsRevision": "ca0766f63485a518e93135d3be366d74d37da1fc",
       "url": "https://github.com/logos-messaging/nim-sds",
       "downloadMethod": "git",
       "dependencies": [
@@ -288,7 +288,7 @@
         "ffi"
       ],
       "checksums": {
-        "sha1": "70b7475a3a1b6484bcd375ab7364716cf4f5ff54"
+        "sha1": "052461840d09cc2d446591a5d87e264858644582"
       }
     }
   },
