@@ -407,7 +407,7 @@ func NewReliabilityManager(logger *zap.Logger, persistence PersistenceCallbacks,
 	defer C.freeResp(resp)
 
 	if rm.rmCtx == 0 || C.getRet(resp) != C.RET_OK {
-		return nil, fmt.Errorf("error creating reliability manager: %s", respString(resp))
+		return nil, parseNativeError("error creating reliability manager", respString(resp))
 	}
 
 	// Register before wiring the event listeners, since they route by ctx

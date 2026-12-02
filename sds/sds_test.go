@@ -258,6 +258,13 @@ func TestParseNativeError(t *testing.T) {
 			text: "error Unwrap: invalid ctx (internal_error)",
 		},
 		{
+			// sds_create can fail without any text: it returns a null ctx.
+			name: "empty reply",
+			raw:  "",
+			code: "internal_error",
+			text: "error Unwrap: internal_error",
+		},
+		{
 			name: "JSON without code",
 			raw:  `{"message":"no code"}`,
 			code: "internal_error",
