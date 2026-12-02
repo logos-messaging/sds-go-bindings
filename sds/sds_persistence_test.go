@@ -72,7 +72,7 @@ func TestUnwrapErrorClassification(t *testing.T) {
 					require.Equal(t, channelID, corrupt.ChannelID)
 				} else {
 					require.False(t, errors.As(err, &corrupt))
-					require.ErrorContains(t, err, "rePersistenceError")
+					requireErrorCode(t, err, "persistence_error")
 				}
 			}
 
@@ -156,7 +156,7 @@ func TestRemoveChannel(t *testing.T) {
 				require.NoError(t, rm.EnsureChannel(channelID))
 				expected = append(expected, persistenceCall{operation: "load", channelID: channelID})
 			}
-			require.ErrorContains(t, rm.RemoveChannel(""), "reInvalidArgument")
+			requireErrorCode(t, rm.RemoveChannel(""), "invalid_argument")
 			require.NoError(t, rm.RemoveChannel(channelID))
 			require.NoError(t, rm.EnsureChannel(otherID))
 			require.NoError(t, rm.EnsureChannel(channelID))

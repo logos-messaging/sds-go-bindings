@@ -312,11 +312,30 @@ func respBytes(resp unsafe.Pointer) []byte {
 
 type nativeRequestError struct {
 	prefix  string
+	code    string
 	message string
 }
 
 func (e *nativeRequestError) Error() string {
 	return e.prefix + ": " + e.message
+}
+
+// parseNativeError turns the text that libsds returns with RET_ERR into an
+// error. libsds sends a JSON object with a stable code. nim-ffi reports some
+// failures itself as plain text, which libsds.h says to treat as internal_error.
+func parseNativeError(prefix, raw string) error {
+	var detail struct {
+		Code      string `json:"code"`
+		Message   string `json:"message"`
+		ChannelID []byte `json:"channelIdBase64"`
+	}
+	if json.Unmarshal([]byte(raw), &detail) != nil || detail.Code == "" {
+		return &nativeRequestError{prefix: prefix, code: "internal_error", message: raw}
+	}
+	if detail.Code == "channel_load_corrupt" && len(detail.ChannelID) != 0 {
+		return fmt.Errorf("%s: %w", prefix, &ChannelLoadCorruptError{ChannelID: string(detail.ChannelID)})
+	}
+	return &nativeRequestError{prefix: prefix, code: detail.Code, message: detail.Message}
 }
 
 // request CBOR-encodes req, dispatches one FFI call and blocks until the result
@@ -337,18 +356,7 @@ func (rm *ReliabilityManager) request(
 	defer C.freeResp(resp)
 
 	if C.getRet(resp) != C.RET_OK {
-		message := respString(resp)
-		if len(message) != 0 && message[0] == '{' {
-			var detail struct {
-				Code      string `json:"code"`
-				ChannelID []byte `json:"channelIdBase64"`
-			}
-			if json.Unmarshal([]byte(message), &detail) == nil &&
-				detail.Code == "channel_load_corrupt" && len(detail.ChannelID) != 0 {
-				return nil, fmt.Errorf("%s: %w", errPrefix, &ChannelLoadCorruptError{ChannelID: string(detail.ChannelID)})
-			}
-		}
-		return nil, &nativeRequestError{prefix: errPrefix, message: message}
+		return nil, parseNativeError(errPrefix, respString(resp))
 	}
 	return respBytes(resp), nil
 }
@@ -667,12 +675,12 @@ func (rm *ReliabilityManager) UnwrapReceivedMessageWithContext(message, authoriz
 		})
 	if err != nil {
 		if nativeErr, ok := err.(*nativeRequestError); ok {
-			switch nativeErr.message {
-			case "error processing unwrap request: reDeserializationError":
+			switch nativeErr.code {
+			case "not_sds":
 				return nil, fmt.Errorf("%w: %w", ErrNotSDS, err)
-			case "error processing unwrap request: reMessageRejected":
+			case "message_rejected":
 				return nil, fmt.Errorf("%w: %w", ErrMessageRejected, err)
-			case "error processing unwrap request: reAuthorizationError":
+			case "authorization_failed":
 				return nil, fmt.Errorf("%w: %w", ErrAuthorizationFailed, err)
 			}
 		}

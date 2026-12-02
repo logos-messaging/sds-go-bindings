@@ -31,7 +31,8 @@ type Authorizer interface {
 }
 
 // TickEvent is the result for one ensured channel. A payload is present when
-// the channel is due for sync; Error is set when generation failed for it.
+// the channel is due for sync; Error is set when generation failed for it and
+// holds a libsds error code, for example invalid_argument.
 type TickEvent struct {
 	ChannelID string `json:"channelId"`
 	Payload   []byte `json:"payload,omitempty"`
