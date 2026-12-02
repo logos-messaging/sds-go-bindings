@@ -317,7 +317,10 @@ type nativeRequestError struct {
 }
 
 func (e *nativeRequestError) Error() string {
-	return e.prefix + ": " + e.message
+	if e.message == "" {
+		return fmt.Sprintf("%s: %s", e.prefix, e.code)
+	}
+	return fmt.Sprintf("%s: %s (%s)", e.prefix, e.message, e.code)
 }
 
 // parseNativeError turns the text that libsds returns with RET_ERR into an

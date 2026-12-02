@@ -242,20 +242,26 @@ func TestParseNativeError(t *testing.T) {
 			name: "coded",
 			raw:  `{"code":"not_sds","message":"error processing unwrap request: notSds"}`,
 			code: "not_sds",
-			text: "error Unwrap: error processing unwrap request: notSds",
+			text: "error Unwrap: error processing unwrap request: notSds (not_sds)",
+		},
+		{
+			name: "coded, empty message",
+			raw:  `{"code":"out_of_memory"}`,
+			code: "out_of_memory",
+			text: "error Unwrap: out_of_memory",
 		},
 		{
 			// nim-ffi reports some failures itself, as plain text.
 			name: "plain text",
 			raw:  "invalid ctx",
 			code: "internal_error",
-			text: "error Unwrap: invalid ctx",
+			text: "error Unwrap: invalid ctx (internal_error)",
 		},
 		{
 			name: "JSON without code",
 			raw:  `{"message":"no code"}`,
 			code: "internal_error",
-			text: `error Unwrap: {"message":"no code"}`,
+			text: `error Unwrap: {"message":"no code"} (internal_error)`,
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
