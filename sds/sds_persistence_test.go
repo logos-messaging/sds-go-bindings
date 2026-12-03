@@ -70,9 +70,10 @@ func TestUnwrapErrorClassification(t *testing.T) {
 				if failure == "metadata" || failure == "history" {
 					require.ErrorAs(t, err, &corrupt)
 					require.Equal(t, channelID, corrupt.ChannelID)
+					require.ErrorIs(t, err, ErrChannelLoadCorrupt)
 				} else {
 					require.False(t, errors.As(err, &corrupt))
-					requireErrorCode(t, err, "persistence_error")
+					require.ErrorIs(t, err, ErrPersistence)
 				}
 			}
 
@@ -156,7 +157,7 @@ func TestRemoveChannel(t *testing.T) {
 				require.NoError(t, rm.EnsureChannel(channelID))
 				expected = append(expected, persistenceCall{operation: "load", channelID: channelID})
 			}
-			requireErrorCode(t, rm.RemoveChannel(""), "invalid_argument")
+			require.ErrorIs(t, rm.RemoveChannel(""), ErrInvalidArgument)
 			require.NoError(t, rm.RemoveChannel(channelID))
 			require.NoError(t, rm.EnsureChannel(otherID))
 			require.NoError(t, rm.EnsureChannel(channelID))

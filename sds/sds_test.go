@@ -1,6 +1,7 @@
 package sds
 
 import (
+	"errors"
 	"sync"
 	"testing"
 	"time"
@@ -213,7 +214,8 @@ func TestDecodeTickEvents(t *testing.T) {
 	}, events)
 
 	events, err = decodeTickEvents(`{"events":[{"channelId":"channel-a","payload":"AAH/"}],"error":"internal_error"}`)
-	require.ErrorContains(t, err, "internal_error")
+	require.EqualError(t, err, "SDS tick failed: internal_error")
+	require.ErrorIs(t, err, ErrInternal)
 	require.Len(t, events, 1)
 	require.Equal(t, []byte{0, 1, 255}, events[0].Payload)
 
@@ -221,14 +223,6 @@ func TestDecodeTickEvents(t *testing.T) {
 	require.Error(t, err)
 	_, err = decodeTickEvents(`{}`)
 	require.Error(t, err)
-}
-
-// requireErrorCode checks that err is a native error with the given libsds code.
-func requireErrorCode(t *testing.T, err error, code string) {
-	t.Helper()
-	var nativeErr *nativeRequestError
-	require.ErrorAs(t, err, &nativeErr)
-	require.Equal(t, code, nativeErr.code)
 }
 
 func TestParseNativeError(t *testing.T) {
@@ -286,6 +280,53 @@ func TestParseNativeError(t *testing.T) {
 		var corrupt *ChannelLoadCorruptError
 		require.ErrorAs(t, err, &corrupt)
 		require.Equal(t, "channel\x00id", corrupt.ChannelID)
+	})
+}
+
+func TestNativeErrorSentinels(t *testing.T) {
+	sentinels := map[string]error{
+		"not_sds":               ErrNotSDS,
+		"channel_load_corrupt":  ErrChannelLoadCorrupt,
+		"message_rejected":      ErrMessageRejected,
+		"authorization_failed":  ErrAuthorizationFailed,
+		"invalid_argument":      ErrInvalidArgument,
+		"message_too_large":     ErrMessageTooLarge,
+		"persistence_error":     ErrPersistence,
+		"serialization_error":   ErrSerialization,
+		"deserialization_error": ErrDeserialization,
+		"out_of_memory":         ErrOutOfMemory,
+		"internal_error":        ErrInternal,
+	}
+	requireOnly := func(t *testing.T, err error, code string) {
+		t.Helper()
+		for otherCode, other := range sentinels {
+			require.Equal(t, code == otherCode, errors.Is(err, other), "sentinel of %s", otherCode)
+		}
+	}
+
+	for code := range sentinels {
+		t.Run(code, func(t *testing.T) {
+			// Only channel_load_corrupt reads channelIdBase64.
+			requireOnly(t, parseNativeError("error Request",
+				`{"code":"`+code+`","message":"failed","channelIdBase64":"Y2hhbm5lbABpZA=="}`), code)
+		})
+	}
+
+	t.Run("corrupt channel keeps its ID", func(t *testing.T) {
+		err := parseNativeError("error Request",
+			`{"code":"channel_load_corrupt","message":"failed","channelIdBase64":"Y2hhbm5lbABpZA=="}`)
+		var corrupt *ChannelLoadCorruptError
+		require.ErrorAs(t, err, &corrupt)
+		require.Equal(t, "channel\x00id", corrupt.ChannelID)
+	})
+
+	t.Run("corrupt channel without an ID", func(t *testing.T) {
+		requireOnly(t, parseNativeError("error Request",
+			`{"code":"channel_load_corrupt","message":"failed"}`), "channel_load_corrupt")
+	})
+
+	t.Run("unknown code", func(t *testing.T) {
+		requireOnly(t, parseNativeError("error Request", `{"code":"new_code","message":"failed"}`), "")
 	})
 }
 

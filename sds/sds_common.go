@@ -21,6 +21,16 @@ func (e *ChannelLoadCorruptError) Error() string {
 	return fmt.Sprintf("could not decode persisted SDS state for channel %q", e.ChannelID)
 }
 
+// Is reports whether target is ErrChannelLoadCorrupt, so that errors.Is
+// matches it.
+func (e *ChannelLoadCorruptError) Is(target error) bool {
+	return target == ErrChannelLoadCorrupt
+}
+
+// ErrChannelLoadCorrupt means the persisted state of a channel failed to decode.
+// Use errors.As with *ChannelLoadCorruptError to read the channel ID.
+var ErrChannelLoadCorrupt = errors.New("persisted SDS channel state is corrupt")
+
 // ErrNotSDS means the input could not be decoded as an SDS message.
 // Callers supporting legacy unwrapped payloads may pass through only this error.
 var ErrNotSDS = errors.New("payload is not a valid SDS message")
@@ -31,6 +41,30 @@ var ErrMessageRejected = errors.New("SDS message rejected by authorizer")
 // ErrAuthorizationFailed means the authorizer could not authorize the message.
 // The authorizer's original error is logged by the manager.
 var ErrAuthorizationFailed = errors.New("SDS message authorization failed")
+
+// ErrInvalidArgument means an argument is invalid, for example an empty
+// message or an empty channel ID.
+var ErrInvalidArgument = errors.New("invalid SDS argument")
+
+// ErrMessageTooLarge means the message to wrap exceeds the maximum size.
+var ErrMessageTooLarge = errors.New("SDS message exceeds the maximum size")
+
+// ErrPersistence means a persistence callback returned an error.
+var ErrPersistence = errors.New("SDS persistence failed")
+
+// ErrSerialization means SDS could not encode a message or its metadata.
+var ErrSerialization = errors.New("SDS serialization failed")
+
+// ErrDeserialization means SDS could not decode data other than an unwrapped
+// payload, or unwrap failed unexpectedly.
+var ErrDeserialization = errors.New("SDS deserialization failed")
+
+// ErrOutOfMemory means SDS could not allocate the reliability manager.
+var ErrOutOfMemory = errors.New("SDS is out of memory")
+
+// ErrInternal means any other failure inside SDS, including a failure that
+// the FFI layer reports without an error code.
+var ErrInternal = errors.New("internal SDS failure")
 
 type EventCallbacks struct {
 	OnMessageReady               func(messageId MessageID, channelId string)

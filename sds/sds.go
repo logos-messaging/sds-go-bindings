@@ -323,6 +323,28 @@ func (e *nativeRequestError) Error() string {
 	return fmt.Sprintf("%s: %s (%s)", e.prefix, e.message, e.code)
 }
 
+// Is reports whether target is the sentinel of e's code, so that errors.Is
+// matches it.
+func (e *nativeRequestError) Is(target error) bool {
+	sentinel, ok := errByCode[e.code]
+	return ok && sentinel == target
+}
+
+// The codes are the ones that libsds.h lists.
+var errByCode = map[string]error{
+	"not_sds":               ErrNotSDS,
+	"channel_load_corrupt":  ErrChannelLoadCorrupt,
+	"message_rejected":      ErrMessageRejected,
+	"authorization_failed":  ErrAuthorizationFailed,
+	"invalid_argument":      ErrInvalidArgument,
+	"message_too_large":     ErrMessageTooLarge,
+	"persistence_error":     ErrPersistence,
+	"serialization_error":   ErrSerialization,
+	"deserialization_error": ErrDeserialization,
+	"out_of_memory":         ErrOutOfMemory,
+	"internal_error":        ErrInternal,
+}
+
 // parseNativeError turns the text that libsds returns with RET_ERR into an
 // error. libsds sends a JSON object with a stable code. nim-ffi reports some
 // failures itself as plain text, which libsds.h says to treat as internal_error.
@@ -623,7 +645,7 @@ func decodeTickEvents(responseJSON string) ([]TickEvent, error) {
 		return nil, errors.New("failed to decode tick events: missing events")
 	}
 	if response.Error != "" {
-		return response.Events, fmt.Errorf("SDS tick failed: %s", response.Error)
+		return response.Events, &nativeRequestError{prefix: "SDS tick failed", code: response.Error}
 	}
 	return response.Events, nil
 }
@@ -677,16 +699,6 @@ func (rm *ReliabilityManager) UnwrapReceivedMessageWithContext(message, authoriz
 			return C.cGoSdsUnwrapReceivedMessage(C.uintptr_t(rm.rmCtx), req, reqLen, resp)
 		})
 	if err != nil {
-		if nativeErr, ok := err.(*nativeRequestError); ok {
-			switch nativeErr.code {
-			case "not_sds":
-				return nil, fmt.Errorf("%w: %w", ErrNotSDS, err)
-			case "message_rejected":
-				return nil, fmt.Errorf("%w: %w", ErrMessageRejected, err)
-			case "authorization_failed":
-				return nil, fmt.Errorf("%w: %w", ErrAuthorizationFailed, err)
-			}
-		}
 		return nil, err
 	}
 
