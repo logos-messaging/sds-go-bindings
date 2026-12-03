@@ -1,6 +1,7 @@
 package sds
 
 import (
+	"errors"
 	"sync"
 	"testing"
 	"time"
@@ -204,16 +205,17 @@ func TestTickAndEnsureChannelNilManager(t *testing.T) {
 func TestDecodeTickEvents(t *testing.T) {
 	events, err := decodeTickEvents(`{"events":[
 		{"channelId":"channel-a","payload":"AAH/"},
-		{"channelId":"channel-b","error":"reInvalidArgument"}
+		{"channelId":"channel-b","error":"invalid_argument"}
 	]}`)
 	require.NoError(t, err)
 	require.Equal(t, []TickEvent{
 		{ChannelID: "channel-a", Payload: []byte{0, 1, 255}},
-		{ChannelID: "channel-b", Error: "reInvalidArgument"},
+		{ChannelID: "channel-b", Error: "invalid_argument"},
 	}, events)
 
-	events, err = decodeTickEvents(`{"events":[{"channelId":"channel-a","payload":"AAH/"}],"error":"reInternalError"}`)
-	require.ErrorContains(t, err, "reInternalError")
+	events, err = decodeTickEvents(`{"events":[{"channelId":"channel-a","payload":"AAH/"}],"error":"internal_error"}`)
+	require.EqualError(t, err, "SDS tick failed: internal_error")
+	require.ErrorIs(t, err, ErrInternal)
 	require.Len(t, events, 1)
 	require.Equal(t, []byte{0, 1, 255}, events[0].Payload)
 
@@ -221,6 +223,111 @@ func TestDecodeTickEvents(t *testing.T) {
 	require.Error(t, err)
 	_, err = decodeTickEvents(`{}`)
 	require.Error(t, err)
+}
+
+func TestParseNativeError(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		raw  string
+		code string
+		text string
+	}{
+		{
+			name: "coded",
+			raw:  `{"code":"not_sds","message":"error processing unwrap request: notSds"}`,
+			code: "not_sds",
+			text: "error Unwrap: error processing unwrap request: notSds (not_sds)",
+		},
+		{
+			name: "coded, empty message",
+			raw:  `{"code":"out_of_memory"}`,
+			code: "out_of_memory",
+			text: "error Unwrap: out_of_memory",
+		},
+		{
+			// nim-ffi reports some failures itself, as plain text.
+			name: "plain text",
+			raw:  "invalid ctx",
+			code: "internal_error",
+			text: "error Unwrap: invalid ctx (internal_error)",
+		},
+		{
+			// sds_create can fail without any text: it returns a null ctx.
+			name: "empty reply",
+			raw:  "",
+			code: "internal_error",
+			text: "error Unwrap: internal_error",
+		},
+		{
+			name: "JSON without code",
+			raw:  `{"message":"no code"}`,
+			code: "internal_error",
+			text: `error Unwrap: {"message":"no code"} (internal_error)`,
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			err := parseNativeError("error Unwrap", tc.raw)
+			var nativeErr *nativeRequestError
+			require.ErrorAs(t, err, &nativeErr)
+			require.Equal(t, tc.code, nativeErr.code)
+			require.EqualError(t, err, tc.text)
+		})
+	}
+
+	t.Run("channel load corrupt", func(t *testing.T) {
+		err := parseNativeError("error EnsureChannel",
+			`{"code":"channel_load_corrupt","message":"persisted channel data could not be decoded","channelIdBase64":"Y2hhbm5lbABpZA=="}`)
+		var corrupt *ChannelLoadCorruptError
+		require.ErrorAs(t, err, &corrupt)
+		require.Equal(t, "channel\x00id", corrupt.ChannelID)
+	})
+}
+
+func TestNativeErrorSentinels(t *testing.T) {
+	sentinels := map[string]error{
+		"not_sds":               ErrNotSDS,
+		"channel_load_corrupt":  ErrChannelLoadCorrupt,
+		"message_rejected":      ErrMessageRejected,
+		"authorization_failed":  ErrAuthorizationFailed,
+		"invalid_argument":      ErrInvalidArgument,
+		"message_too_large":     ErrMessageTooLarge,
+		"persistence_error":     ErrPersistence,
+		"serialization_error":   ErrSerialization,
+		"deserialization_error": ErrDeserialization,
+		"out_of_memory":         ErrOutOfMemory,
+		"internal_error":        ErrInternal,
+	}
+	requireOnly := func(t *testing.T, err error, code string) {
+		t.Helper()
+		for otherCode, other := range sentinels {
+			require.Equal(t, code == otherCode, errors.Is(err, other), "sentinel of %s", otherCode)
+		}
+	}
+
+	for code := range sentinels {
+		t.Run(code, func(t *testing.T) {
+			// Only channel_load_corrupt reads channelIdBase64.
+			requireOnly(t, parseNativeError("error Request",
+				`{"code":"`+code+`","message":"failed","channelIdBase64":"Y2hhbm5lbABpZA=="}`), code)
+		})
+	}
+
+	t.Run("corrupt channel keeps its ID", func(t *testing.T) {
+		err := parseNativeError("error Request",
+			`{"code":"channel_load_corrupt","message":"failed","channelIdBase64":"Y2hhbm5lbABpZA=="}`)
+		var corrupt *ChannelLoadCorruptError
+		require.ErrorAs(t, err, &corrupt)
+		require.Equal(t, "channel\x00id", corrupt.ChannelID)
+	})
+
+	t.Run("corrupt channel without an ID", func(t *testing.T) {
+		requireOnly(t, parseNativeError("error Request",
+			`{"code":"channel_load_corrupt","message":"failed"}`), "channel_load_corrupt")
+	})
+
+	t.Run("unknown code", func(t *testing.T) {
+		requireOnly(t, parseNativeError("error Request", `{"code":"new_code","message":"failed"}`), "")
+	})
 }
 
 // Test dependency handling

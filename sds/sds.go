@@ -312,11 +312,55 @@ func respBytes(resp unsafe.Pointer) []byte {
 
 type nativeRequestError struct {
 	prefix  string
+	code    string
 	message string
 }
 
 func (e *nativeRequestError) Error() string {
-	return e.prefix + ": " + e.message
+	if e.message == "" {
+		return fmt.Sprintf("%s: %s", e.prefix, e.code)
+	}
+	return fmt.Sprintf("%s: %s (%s)", e.prefix, e.message, e.code)
+}
+
+// Is reports whether target is the sentinel of e's code, so that errors.Is
+// matches it.
+func (e *nativeRequestError) Is(target error) bool {
+	sentinel, ok := errByCode[e.code]
+	return ok && sentinel == target
+}
+
+// The codes are the ones that libsds.h lists.
+var errByCode = map[string]error{
+	"not_sds":               ErrNotSDS,
+	"channel_load_corrupt":  ErrChannelLoadCorrupt,
+	"message_rejected":      ErrMessageRejected,
+	"authorization_failed":  ErrAuthorizationFailed,
+	"invalid_argument":      ErrInvalidArgument,
+	"message_too_large":     ErrMessageTooLarge,
+	"persistence_error":     ErrPersistence,
+	"serialization_error":   ErrSerialization,
+	"deserialization_error": ErrDeserialization,
+	"out_of_memory":         ErrOutOfMemory,
+	"internal_error":        ErrInternal,
+}
+
+// parseNativeError turns the text that libsds returns with RET_ERR into an
+// error. libsds sends a JSON object with a stable code. nim-ffi reports some
+// failures itself as plain text, which libsds.h says to treat as internal_error.
+func parseNativeError(prefix, raw string) error {
+	var detail struct {
+		Code      string `json:"code"`
+		Message   string `json:"message"`
+		ChannelID []byte `json:"channelIdBase64"`
+	}
+	if json.Unmarshal([]byte(raw), &detail) != nil || detail.Code == "" {
+		return &nativeRequestError{prefix: prefix, code: "internal_error", message: raw}
+	}
+	if detail.Code == "channel_load_corrupt" && len(detail.ChannelID) != 0 {
+		return fmt.Errorf("%s: %w", prefix, &ChannelLoadCorruptError{ChannelID: string(detail.ChannelID)})
+	}
+	return &nativeRequestError{prefix: prefix, code: detail.Code, message: detail.Message}
 }
 
 // request CBOR-encodes req, dispatches one FFI call and blocks until the result
@@ -337,18 +381,7 @@ func (rm *ReliabilityManager) request(
 	defer C.freeResp(resp)
 
 	if C.getRet(resp) != C.RET_OK {
-		message := respString(resp)
-		if len(message) != 0 && message[0] == '{' {
-			var detail struct {
-				Code      string `json:"code"`
-				ChannelID []byte `json:"channelIdBase64"`
-			}
-			if json.Unmarshal([]byte(message), &detail) == nil &&
-				detail.Code == "channel_load_corrupt" && len(detail.ChannelID) != 0 {
-				return nil, fmt.Errorf("%s: %w", errPrefix, &ChannelLoadCorruptError{ChannelID: string(detail.ChannelID)})
-			}
-		}
-		return nil, &nativeRequestError{prefix: errPrefix, message: message}
+		return nil, parseNativeError(errPrefix, respString(resp))
 	}
 	return respBytes(resp), nil
 }
@@ -396,7 +429,7 @@ func NewReliabilityManager(logger *zap.Logger, persistence PersistenceCallbacks,
 	defer C.freeResp(resp)
 
 	if rm.rmCtx == 0 || C.getRet(resp) != C.RET_OK {
-		return nil, fmt.Errorf("error creating reliability manager: %s", respString(resp))
+		return nil, parseNativeError("error creating reliability manager", respString(resp))
 	}
 
 	// Register before wiring the event listeners, since they route by ctx
@@ -612,7 +645,7 @@ func decodeTickEvents(responseJSON string) ([]TickEvent, error) {
 		return nil, errors.New("failed to decode tick events: missing events")
 	}
 	if response.Error != "" {
-		return response.Events, fmt.Errorf("SDS tick failed: %s", response.Error)
+		return response.Events, &nativeRequestError{prefix: "SDS tick failed", code: response.Error}
 	}
 	return response.Events, nil
 }
@@ -666,16 +699,6 @@ func (rm *ReliabilityManager) UnwrapReceivedMessageWithContext(message, authoriz
 			return C.cGoSdsUnwrapReceivedMessage(C.uintptr_t(rm.rmCtx), req, reqLen, resp)
 		})
 	if err != nil {
-		if nativeErr, ok := err.(*nativeRequestError); ok {
-			switch nativeErr.message {
-			case "error processing unwrap request: reDeserializationError":
-				return nil, fmt.Errorf("%w: %w", ErrNotSDS, err)
-			case "error processing unwrap request: reMessageRejected":
-				return nil, fmt.Errorf("%w: %w", ErrMessageRejected, err)
-			case "error processing unwrap request: reAuthorizationError":
-				return nil, fmt.Errorf("%w: %w", ErrAuthorizationFailed, err)
-			}
-		}
 		return nil, err
 	}
 
