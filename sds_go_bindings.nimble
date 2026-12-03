@@ -13,4 +13,4 @@ skipDirs = @["sds", "internal"]
 requires "nim >= 2.2.6"
 # nimble.lock pins the untagged chronos commit nim-ffi needs; a pin here breaks dependents.
 requires "chronos"
-requires "https://github.com/logos-messaging/nim-sds#dad19412bfa57527a4cd124d1eaa49ab61638623"
+requires "https://github.com/logos-messaging/nim-sds#2fa533d33f86ff50fcdf515383ca06abce6a1203"
